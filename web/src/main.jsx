@@ -1118,9 +1118,18 @@ function App() {
     }
   }
   useEffect(() => {
-    refresh();
-    const timer = setInterval(() => refresh(), 4000);
-    return () => clearInterval(timer);
+    // Give slow inbox and case reads time to finish before the next poll.
+    let stopped = false;
+    let timer;
+    async function poll() {
+      await refresh();
+      if (!stopped) timer = setTimeout(poll, 4000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [period, selected]);
   useEffect(() => {
     const dismiss = (e) => {
@@ -1293,7 +1302,11 @@ function App() {
                 </Select>
               </div>
               {data?.role !== "viewer" && view !== "Recovery" && (
-                <button className="primary" onClick={() => M(true)}>
+                <button
+                  className="primary"
+                  disabled={!data || busy}
+                  onClick={() => M(true)}
+                >
                   <Plus size={17} />
                   New case
                 </button>
@@ -1359,7 +1372,7 @@ function App() {
           </div>
         )}
       </main>
-      {modal && (
+      {modal && data && (
         <NewCase
           busy={busy}
           data={data}

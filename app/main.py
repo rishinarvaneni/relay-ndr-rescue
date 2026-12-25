@@ -559,7 +559,22 @@ async def chat(cid: str):
     c = get(cid)
     view = public(c)
     return {
-        k: view[k] for k in ("brand", "messages", "status", "lang", "blocked", "source")
+        **{
+            k: view[k]
+            for k in (
+                "brand",
+                "messages",
+                "status",
+                "lang",
+                "blocked",
+                "source",
+                "reason",
+                "result",
+            )
+        },
+        "pending": bool(c["pending"]),
+        "needsSlot": bool(c["draft"].get("fields", {}).get("date")),
+        "editingAddress": c["draft"].get("action") == "address_update",
     }
 
 

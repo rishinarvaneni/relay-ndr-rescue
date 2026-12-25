@@ -3,6 +3,12 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Inbox,
+  Barcode,
+  MapPin,
+  Wallet,
+  Truck,
+  AlertTriangle,
+  LoaderCircle,
   Activity,
   SlidersHorizontal,
   ChevronDown,
@@ -55,7 +61,7 @@ const phases = {
   close_politely: "Chat closed",
   opt_out: "Opted out",
 };
-const colors = ["#3865f6", "#059e79", "#8652eb", "#ee8b24"];
+const colors = ["#3467e8", "#098061", "#7354d7", "#b96319"];
 const fmt = (s) =>
   new Date(s * 1000)
     .toLocaleTimeString("en-IN", {
@@ -209,10 +215,10 @@ function Spark({ rows, i }) {
     </svg>
   );
 }
-function Metrics({ data }) {
+function Metrics({ data, detailed }) {
   const m = data.metrics;
   return (
-    <div className="metrics">
+    <div className={"metrics card" + (detailed ? " detailed" : "")}>
       {[
         ["Contacted", m.contacted, MessagesSquare],
         ["Resolved", m.resolved, CircleCheckBig],
@@ -225,7 +231,7 @@ function Metrics({ data }) {
       ].map(([label, value, Icon], i) => (
         <div
           key={label}
-          className="metric card"
+          className="metric"
           style={{ "--accent": colors[i] }}
           title={
             [
@@ -236,12 +242,14 @@ function Metrics({ data }) {
             ][i]
           }
         >
-          <div className="row">
-            <Icon size={17} />
-            {label}
+          <span className="metricIcon">
+            <Icon size={19} />
+          </span>
+          <div className="metricText">
+            <span>{label}</span>
+            <strong>{value}</strong>
           </div>
-          <strong>{value}</strong>
-          <Spark rows={data.rows} i={i} />
+          {detailed && <Spark rows={data.rows} i={i} />}
         </div>
       ))}
     </div>
@@ -284,6 +292,7 @@ function List({ data, selected, pick }) {
           <span className="count">{rows.length}</span>
           <button
             title="Filter conversations"
+            aria-expanded={filters}
             className={
               "icon push " +
               (filters || reason || brand || lang || stage ? "active" : "")
@@ -296,12 +305,17 @@ function List({ data, selected, pick }) {
         <div className="search">
           <Search size={16} />
           <input
+            aria-label="Search conversations"
             placeholder="Search name, AWB or brand"
             value={q}
             onChange={(e) => Q(e.target.value)}
           />
           {q && (
-            <button className="icon" onClick={() => Q("")}>
+            <button
+              className="icon"
+              aria-label="Clear search"
+              onClick={() => Q("")}
+            >
               <X size={14} />
             </button>
           )}
@@ -363,6 +377,7 @@ function List({ data, selected, pick }) {
           <div className="tabs">
             {["All", "Needs help", "Waiting"].map((t) => (
               <button
+                aria-pressed={tab === t}
                 className={tab === t ? "active" : ""}
                 key={t}
                 onClick={() => {
@@ -389,6 +404,7 @@ function List({ data, selected, pick }) {
         {rows.map((c) => (
           <button
             key={c.id}
+            aria-current={c.id === selected ? "true" : undefined}
             onClick={() => pick(c.id)}
             className={"case " + (c.id === selected ? "selected" : "")}
           >
@@ -399,7 +415,10 @@ function List({ data, selected, pick }) {
                 <small className="push">{age(c.updated)}</small>
               </div>
               <div className="issue">{REASONS[c.reason] || c.reason}</div>
-              <Tag c={c} />
+              <div className="caseFoot">
+                <Tag c={c} />
+                <span>{c.brand}</span>
+              </div>
             </div>
           </button>
         ))}
@@ -414,7 +433,7 @@ function Thread({ c, customer = false }) {
   }, [c.messages.length, c.id]);
   let day = "";
   return (
-    <div className="thread" ref={ref}>
+    <div className="thread" ref={ref} role="log" aria-label="Chat messages">
       {c.messages.map((m, i) => {
         const out = customer ? m.role === "customer" : m.role !== "customer";
         const date = new Date(m.at * 1000).toLocaleDateString("en-IN", {
@@ -435,31 +454,88 @@ function Thread({ c, customer = false }) {
               </span>
             )}
             <div className={"bubble " + (out ? "out" : "in")}>
-              {!customer && out && (
-                <b>
-                  {m.role === "operator" ? (
-                    <>
-                      <Headset />
-                      Operator
-                    </>
-                  ) : (
-                    <>
-                      <Bot />
-                      Relay agent
-                    </>
-                  )}
-                </b>
+              {!customer && (
+                <div className="byline">
+                  <b>
+                    {!out ? (
+                      c.name.split(" ")[0]
+                    ) : (
+                      <>
+                        {m.role === "operator" ? (
+                          <>
+                            <Headset />
+                            Operator
+                          </>
+                        ) : (
+                          <>
+                            <Bot />
+                            Relay agent
+                          </>
+                        )}
+                      </>
+                    )}
+                  </b>
+                  <small>
+                    {fmt(m.at)}
+                    {out && <CheckCheck size={15} />}
+                  </small>
+                </div>
               )}
-              <div>{m.text}</div>
-              <small>
-                {fmt(m.at)} {out && <CheckCheck size={15} />}
-              </small>
+              <div className="messageText">{m.text}</div>
+              {customer && (
+                <small>
+                  {fmt(m.at)} {out && <CheckCheck size={15} />}
+                </small>
+              )}
             </div>
           </React.Fragment>
         );
       })}
     </div>
   );
+}
+function quickReplies(c) {
+  const index = { en: 0, hinglish: 1, hi: 2, ta: 3 }[c.lang] ?? 0;
+  if (c.pending)
+    return [
+      ["Yes, confirm", "No"],
+      ["Haan", "Nahi"],
+      ["हाँ", "नहीं"],
+      ["ஆம்", "இல்லை"],
+    ][index];
+  if (c.needsSlot || c.draft?.fields?.date)
+    return [
+      ["Morning", "Afternoon", "Evening"],
+      ["Subah", "Dopahar", "Shaam"],
+      ["सुबह", "दोपहर", "शाम"],
+      ["காலை", "மதியம்", "மாலை"],
+    ][index];
+  if (
+    c.editingAddress ||
+    c.draft?.action === "address_update" ||
+    c.reason === "ADDRESS_ISSUE"
+  )
+    return [];
+  const human = [
+    "Talk to a person",
+    "Staff se baat karao",
+    "मैनेजर से बात कराओ",
+    "உதவியாளர்",
+  ][index];
+  if (c.reason === "COD_NOT_READY")
+    return [
+      ["Pay online", "Online pay", "ऑनलाइन भुगतान", "ஆன்லைனில் கட்டணம்"][index],
+      human,
+    ];
+  const saturday =
+    new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date()) === "Sat";
+  const day = saturday
+    ? ["Monday morning", "Monday subah", "सोमवार सुबह", "திங்கள் காலை"]
+    : ["Tomorrow morning", "Kal subah", "कल सुबह", "நாளை காலை"];
+  return [day[index], human];
 }
 function Composer({ c, action, customer = false, busy }) {
   const [text, T] = useState("");
@@ -468,17 +544,7 @@ function Composer({ c, action, customer = false, busy }) {
     c.blocked ||
     ["Opted out", "Closed", "Resolved", "Syncing"].includes(c.status);
   const options =
-    c.lang === "en" && !operator && c.status === "Waiting"
-      ? c.pending
-        ? ["Yes, confirm", "No"]
-        : c.draft?.fields?.date
-          ? ["Morning", "Afternoon", "Evening"]
-          : c.reason === "COD_NOT_READY"
-            ? ["Pay online", "Try again"]
-            : c.reason === "ADDRESS_ISSUE"
-              ? []
-              : ["Tomorrow morning", "Talk to a person"]
-      : [];
+    operator || readonly || c.status !== "Waiting" ? [] : quickReplies(c);
   if (!customer && !operator && !readonly && c.source === "Sandbox")
     return <div className="ended">Waiting for the customer · Sandbox</div>;
   if (readonly)
@@ -494,30 +560,32 @@ function Composer({ c, action, customer = false, busy }) {
   }
   return (
     <div className="composer">
-      {!customer && (
-        <div className="row hint">
-          {operator ? (
-            <>
-              <Headset size={15} />
-              Replying as operator
-            </>
-          ) : (
-            <>
-              <UserRound size={15} />
-              Simulate customer reply
-            </>
-          )}
-        </div>
-      )}
-      {options.length > 0 && (
-        <div className="row options">
-          {options.map((v) => (
-            <button key={v} onClick={() => send(v)}>
-              {v}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="composerTools">
+        {!customer && (
+          <div className="row hint">
+            {operator ? (
+              <>
+                <Headset size={15} />
+                Replying as operator
+              </>
+            ) : (
+              <>
+                <UserRound size={15} />
+                Reply as customer
+              </>
+            )}
+          </div>
+        )}
+        {options.length > 0 && (
+          <div className="row options">
+            {options.map((v) => (
+              <button key={v} disabled={busy} onClick={() => send(v)}>
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <form
         className="input"
         onSubmit={(e) => {
@@ -528,7 +596,7 @@ function Composer({ c, action, customer = false, busy }) {
         <input
           aria-label="Message"
           placeholder={
-            operator || customer ? "Type a message…" : "Type as customer…"
+            operator || customer ? "Type a message…" : "Type a customer reply…"
           }
           value={text}
           onChange={(e) => T(e.target.value)}
@@ -539,7 +607,11 @@ function Composer({ c, action, customer = false, busy }) {
           disabled={busy || !text.trim()}
           aria-label="Send"
         >
-          <SendHorizontal size={17} />
+          {busy ? (
+            <LoaderCircle className="spin" size={17} />
+          ) : (
+            <SendHorizontal size={17} />
+          )}
         </button>
       </form>
     </div>
@@ -559,7 +631,11 @@ function Conversation({ c, action, busy, back, info }) {
   return (
     <section className="conversation">
       <div className="chatHead row">
-        <button className="mobile icon" onClick={back}>
+        <button
+          className="mobile icon"
+          aria-label="Back to conversations"
+          onClick={back}
+        >
           <ArrowLeft />
         </button>
         <Avatar name={c.name} />
@@ -623,12 +699,16 @@ function Details({ c, hide, toast }) {
       <div className="section">
         <div className="row">
           <h3>Shipment details</h3>
-          <button className="icon push infoBtn" onClick={hide}>
+          <button
+            className="icon push infoBtn"
+            aria-label="Close shipment details"
+            onClick={hide}
+          >
             <X size={17} />
           </button>
         </div>
         <div className="item row">
-          <img src="/parcel.svg" />
+          <img src="/parcel.svg" alt="" />
           <div>
             <strong>{c.brand}</strong>
             <small>{c.items.map((x) => x.name).join(", ")}</small>
@@ -657,12 +737,18 @@ function Details({ c, hide, toast }) {
           ["Payment", c.payment + " · ₹" + c.amount.toLocaleString("en-IN")],
           ["Attempt", "#" + c.attempt],
           ["Issue", REASONS[c.reason]],
-        ].map(([k, v]) => (
-          <div key={k} className="fact">
-            <span>{k}</span>
-            <b>{v}</b>
-          </div>
-        ))}
+        ].map(([k, v], i) => {
+          const Icon = [Barcode, MapPin, Wallet, Truck, AlertTriangle][i];
+          return (
+            <div key={k} className="fact">
+              <span>
+                <Icon size={15} />
+                {k}
+              </span>
+              <b>{v}</b>
+            </div>
+          );
+        })}
       </div>
       <div className="section timeline">
         <div className="row">
@@ -674,7 +760,7 @@ function Details({ c, hide, toast }) {
         {show.map((e, i) => (
           <div className="event" key={i}>
             <i />
-            {e.label === "Agent replied" ? "Agent replied" : e.label}
+            {e.label}
             <small>{fmt(e.at)}</small>
           </div>
         ))}
@@ -787,54 +873,66 @@ function Rules({ data, toast, refresh }) {
         Set the greeting for new cases and the actions Relay can confirm for{" "}
         {brand}. Restricted requests go to the desk.
       </p>
-      <h3>Greeting style</h3>
-      <Select
-        label="Tone"
-        value={policy.tone}
-        change={(v) => P({ ...policy, tone: v })}
-        options={{ Friendly: "Friendly", Concise: "Concise" }}
-      />
-      {Object.entries({ languages: LANG, actions: ACTIONS }).map(
-        ([key, obj]) => (
-          <section key={key}>
-            <h3>{key === "languages" ? "Languages" : "Allowed actions"}</h3>
-            {Object.entries(obj).map(([v, label]) => (
-              <label key={v}>
-                <input
-                  type="checkbox"
-                  checked={policy[key].includes(v)}
-                  onChange={() => toggle(key, v)}
-                />
-                {label}
-              </label>
-            ))}
-          </section>
-        ),
-      )}
+      <div className="ruleTone">
+        <h3>Greeting style</h3>
+        <Select
+          label="Tone"
+          value={policy.tone}
+          change={(v) => P({ ...policy, tone: v })}
+          options={{ Friendly: "Friendly", Concise: "Concise" }}
+        />
+      </div>
+      <div className="ruleColumns">
+        {Object.entries({ languages: LANG, actions: ACTIONS }).map(
+          ([key, obj]) => (
+            <section key={key}>
+              <h3>{key === "languages" ? "Languages" : "Allowed actions"}</h3>
+              {Object.entries(obj).map(([v, label]) => (
+                <label key={v}>
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={policy[key].includes(v)}
+                    onChange={() => toggle(key, v)}
+                  />
+                </label>
+              ))}
+            </section>
+          ),
+        )}
+      </div>
       <div className="row alert">
         <ShieldCheck size={17} />
         Opt-outs always apply. Refunds, discounts and free delivery are
         restricted.
       </div>
-      <button
-        className="primary"
-        disabled={!policy.languages.length}
-        onClick={async () => {
-          try {
-            await api("rules/" + encodeURIComponent(brand), policy);
-            await refresh();
-            toast("Brand rules saved");
-          } catch (e) {
-            toast(e.message);
+      <div className="row ruleActions">
+        {!policy.languages.length && (
+          <span role="alert">Select at least one language.</span>
+        )}
+        <button
+          className="primary push"
+          disabled={
+            !policy.languages.length ||
+            JSON.stringify(policy) === JSON.stringify(data.policies[brand])
           }
-        }}
-      >
-        Save changes
-      </button>
+          onClick={async () => {
+            try {
+              await api("rules/" + encodeURIComponent(brand), policy);
+              await refresh();
+              toast("Brand rules saved");
+            } catch (e) {
+              toast(e.message);
+            }
+          }}
+        >
+          Save changes
+        </button>
+      </div>
     </div>
   );
 }
-function NewCase({ close, create, data }) {
+function NewCase({ close, create, data, busy }) {
   const [form, F] = useState({
     name: "",
     city: "Bengaluru",
@@ -848,6 +946,9 @@ function NewCase({ close, create, data }) {
     <div className="overlay" onMouseDown={close}>
       <form
         className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New demo case"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
@@ -856,51 +957,61 @@ function NewCase({ close, create, data }) {
       >
         <div className="row">
           <h2>New demo case</h2>
-          <button type="button" className="icon push" onClick={close}>
+          <button
+            type="button"
+            className="icon push"
+            aria-label="Close form"
+            onClick={close}
+          >
             <X size={20} />
           </button>
         </div>
         <p>Simulate a failed delivery. Use fictional customer details.</p>
-        {[
-          ["name", "Customer name"],
-          ["city", "City"],
-          ["amount", "COD amount (₹)"],
-          [
-            "brand",
-            "Brand",
-            Object.fromEntries(Object.keys(data.policies).map((k) => [k, k])),
-          ],
-          ["lang", "Language", LANG],
-          ["reason", "Failure reason", REASONS],
-        ].map(([k, label, opts]) => (
-          <div className="field" key={k}>
-            {label}
-            {opts ? (
-              <Select
-                label={label}
-                options={opts}
-                value={form[k]}
-                change={set(k)}
-              />
-            ) : (
-              <input
-                aria-label={label}
-                required
-                maxLength={60}
-                placeholder="Full name"
-                type={k === "amount" ? "number" : "text"}
-                min="1"
-                value={form[k]}
-                onChange={(e) => set(k)(e.target.value)}
-              />
-            )}
-          </div>
-        ))}
+        <div className="formFields">
+          {[
+            ["name", "Customer name"],
+            ["city", "City"],
+            ["amount", "COD amount (₹)"],
+            [
+              "brand",
+              "Brand",
+              Object.fromEntries(Object.keys(data.policies).map((k) => [k, k])),
+            ],
+            ["lang", "Language", LANG],
+            ["reason", "Failure reason", REASONS],
+          ].map(([k, label, opts]) => (
+            <div className="field" key={k}>
+              {label}
+              {opts ? (
+                <Select
+                  label={label}
+                  options={opts}
+                  value={form[k]}
+                  change={set(k)}
+                />
+              ) : (
+                <input
+                  aria-label={label}
+                  autoFocus={k === "name"}
+                  required
+                  maxLength={60}
+                  placeholder="Full name"
+                  type={k === "amount" ? "number" : "text"}
+                  min="1"
+                  value={form[k]}
+                  onChange={(e) => set(k)(e.target.value)}
+                />
+              )}
+            </div>
+          ))}
+        </div>
         <div className="row">
           <button type="button" className="outline push" onClick={close}>
             Cancel
           </button>
-          <button className="primary">Start conversation</button>
+          <button className="primary" disabled={busy}>
+            {busy ? "Starting…" : "Start conversation"}
+          </button>
         </div>
       </form>
     </div>
@@ -976,6 +1087,7 @@ function App() {
     [chat, A] = useState(false),
     [menu, U] = useState(false);
   const seq = useRef(0);
+  const [listVersion, resetList] = useState(0);
   function notice(msg) {
     H(msg);
     clearTimeout(window.hide);
@@ -1011,6 +1123,10 @@ function App() {
     return () => clearInterval(timer);
   }, [period, selected]);
   useEffect(() => {
+    const dismiss = (e) => {
+      if (!e.target.closest(".profile")) U(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
     const fn = (e) => {
       if (e.key === "Escape") {
         M(false);
@@ -1019,7 +1135,10 @@ function App() {
       }
     };
     window.addEventListener("keydown", fn);
-    return () => window.removeEventListener("keydown", fn);
+    return () => {
+      window.removeEventListener("keydown", fn);
+      document.removeEventListener("pointerdown", dismiss);
+    };
   }, []);
   async function action(method, body = null) {
     W(true);
@@ -1039,14 +1158,19 @@ function App() {
     I(false);
   }
   async function create(body) {
+    if (busy) return;
+    W(true);
     try {
       const v = await api("cases", body);
       M(false);
+      resetList((n) => n + 1);
       V("Inbox");
       pick(v.id);
       await refresh(v.id);
     } catch (e) {
       notice(e.message);
+    } finally {
+      W(false);
     }
   }
   const titles = {
@@ -1062,8 +1186,9 @@ function App() {
           <button
             className="logo"
             onClick={() => {
-              V("Inbox");
+              V(data?.role === "viewer" ? "Analytics" : "Inbox");
               A(false);
+              I(false);
             }}
           >
             <img src="/relay.svg" />
@@ -1086,9 +1211,11 @@ function App() {
               .map(([name, Icon]) => (
                 <button
                   key={name}
+                  aria-current={view === name ? "page" : undefined}
                   className={view === name ? "chosen" : ""}
                   onClick={() => {
                     V(name);
+                    I(false);
                     A(false);
                     U(false);
                   }}
@@ -1103,7 +1230,11 @@ function App() {
               <i />
               {data?.sync === "Demo" ? "Demo mode" : data?.sync || "Connecting"}
             </span>
-            <button onClick={() => U(!menu)} aria-label="Workspace information">
+            <button
+              onClick={() => U(!menu)}
+              aria-expanded={menu}
+              aria-label="Workspace information"
+            >
               <div className="avatar">
                 {{ viewer: "VI", operator: "OP", ops: "AD" }[data?.role] ||
                   "RS"}
@@ -1135,12 +1266,18 @@ function App() {
           </div>
         </div>
       </header>
-      <main className={"wrap " + (chat ? "chatOpen" : "")}>
+      <main
+        className={
+          "wrap " +
+          (view === "Inbox" ? "inboxPage " : "") +
+          (chat && c ? "chatOpen" : "")
+        }
+      >
         <div className="title row">
           <h1>{titles[view]}</h1>
           {view !== "Brand rules" && (
             <>
-              <div className="push">
+              <div className="push dateControl">
                 <Select
                   label="Date range"
                   value={period}
@@ -1167,11 +1304,16 @@ function App() {
         {data ? (
           <>
             {view !== "Brand rules" && view !== "Recovery" && (
-              <Metrics data={data} />
+              <Metrics data={data} detailed={view === "Analytics"} />
             )}
             {view === "Inbox" ? (
               <div className={"desk card " + (info ? "showInfo" : "")}>
-                <List data={data} pick={pick} selected={selected} />
+                <List
+                  key={listVersion}
+                  data={data}
+                  pick={pick}
+                  selected={selected}
+                />
                 {c ? (
                   <>
                     <Conversation
@@ -1211,10 +1353,20 @@ function App() {
             )}
           </>
         ) : (
-          <div className="empty">Connecting to the rescue desk…</div>
+          <div className="empty" role="status">
+            <LoaderCircle className="spin" size={24} />
+            Connecting to the rescue desk…
+          </div>
         )}
       </main>
-      {modal && <NewCase data={data} close={() => M(false)} create={create} />}
+      {modal && (
+        <NewCase
+          busy={busy}
+          data={data}
+          close={() => M(false)}
+          create={create}
+        />
+      )}
       {toast && (
         <div className="toast" role="status">
           {toast}

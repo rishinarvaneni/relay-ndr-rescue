@@ -151,14 +151,20 @@ def details(c, action, payload):
 async def commit(c, tms, save):
     action, payload = c["confirmed"]
     c["status"] = "Syncing"
+    c["batches"] = c.get("batches", 0) + 1
+    c["retry_at"] = None
+    c["operation"] = action
     log(c, "Submitting " + action.replace("_", " "))
     save(c)
     try:
+        if c.pop("simulate_failure", False) and c["source"] == "Demo":
+            raise TmsError(503)
         await tms.write(c["event"], action, payload)
     except TmsError as exc:
         log(c, f"TMS error {exc.status}")
+        c.update(error_code=exc.status, failed_at=time.time())
         if exc.status in (408, 429) or exc.status >= 500:
-            c["retry_at"] = time.time() + 60
+            c["retry_at"] = time.time() + min(900, 60 * 2 ** min(c["batches"] - 1, 4))
             if not c.get("warned") and not c["blocked"]:
                 reply(c, "pending")
             c["warned"] = True
@@ -167,6 +173,8 @@ async def commit(c, tms, save):
             handoff(c, "TMS rejected update", not c["blocked"])
         save(c)
         return
+    if c.get("error_code"):
+        c["recovered_at"] = time.time()
     c.update(
         status="Opted out" if action == "opt_out" else "Resolved",
         result=action,
@@ -246,13 +254,19 @@ async def turn(c, raw, tms, save=lambda c: None, rules=DEFAULT, base=None):
     d = nlu.day(text, base)
     slot = nlu.slot(text)
     reason = c["event"]["reason_code"]
+    if re.search(
+        r"not (?:tomorrow|today|this morning)|कल नहीं|நாளை வேண்டாம்|\b(?:do not|don.t) (?:pay|switch|reschedule|send)|रद्द मत|रद्द नहीं|cancel nahi|ரத்து செய்ய வேண்டாம்",
+        text,
+    ):
+        c.update(draft={}, decision="redirect")
+        return reply(c, "redirect")
     if re.search(nlu.OFFTOPIC, text):
         action = "redirect"
     elif re.search(nlu.RETURN, text):
         action = "rto"
     elif re.search(nlu.PREPAY, text):
         action = "prepaid"
-    elif d or slot:
+    elif (d or slot) and not re.search(nlu.ADDRESS, text):
         action = "reattempt"
     elif (
         re.search(nlu.ADDRESS, text)
@@ -290,6 +304,14 @@ async def turn(c, raw, tms, save=lambda c: None, rules=DEFAULT, base=None):
             return reply(c, "askslot")
         fields["note"] = "Customer confirmed via delivery chat"
     elif action == "address_update":
+        if re.match(nlu.YES, text):
+            return reply(
+                c,
+                next(
+                    (k for k in ("line1", "landmark", "pincode") if not fields.get(k)),
+                    "redirect",
+                ),
+            )
         fields = draft["fields"] = nlu.address(raw, fields)
         pin = fields.get("pincode")
         if pin:

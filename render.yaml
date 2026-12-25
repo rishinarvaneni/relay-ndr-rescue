@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: relay-ndr-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENABLE_EVAL
+        value: "true"
+      - key: VOICE_MODE
+        value: preview
+      - key: ISOLATE_DEMO
+        value: "true"

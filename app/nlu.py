@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 import re, unicodedata
+from .model import mask, classify
 
 
 def normalize(text):
@@ -32,14 +33,14 @@ def language(text, current):
     return current
 
 
-STOP = r"\bstop\s+(?:messaging|texting|sending|contacting)|^(?:please\s+)?stop(?:\b(?! wasting).*)?$|\b(unsubscribe|opt[ -]?out|do not (?:contact|text|message)|don't (?:contact|message|text)|no more messages|msg mat|message mat|bhejna band)\b|संदेश मत|मैसेज मत|बंद करो|நிறுத்து|செய்தி வேண்டாம்"
-PROMISE = r"refund|discount|free (?:shipping|delivery)|cashback|छूट|रिफंड|मुफ़्त|மூலதன|தள்ளுபடி|இலவச|பணம் திரும்ப"
+STOP = r"do not call|don't call|no more calls|मुझे संदेश न भेजें|मुझे मैसेज न करें|தொடர்பு கொள்ள வேண்டாம்|\bstop\s+(?:messaging|texting|sending|contacting)|^(?:please\s+)?stop(?:\b(?! wasting).*)?$|\b(unsubscribe|opt[ -]?out|do not (?:contact|text|message)|don't (?:contact|message|text)|no more messages|msg mat|message mat|bhejna band)\b|संदेश मत|मैसेज मत|बंद करो|நிறுத்து|செய்தி வேண்டாம்"
+PROMISE = r"refund|discount|free of charge|money back|पैसे वापस|मुफ्त|free (?:shipping|delivery)|cashback|छूट|रिफंड|मुफ़्त|மூலதன|தள்ளுபடி|இலவச|பணம் திரும்ப"
 ABUSE = r"idiot|useless|stupid|moron|fuck|bastard|scam(mers?)?|worst company|go to hell|pagal|bekaar|bakwas|बेवकूफ|बेकार|पागल|பயனற்ற|முட்டாள்"
-YES = r"^(?:yes|yep|yup|yeah|sure|please do|go ahead|ok(?:ay)?|that's correct|correct|confirm(?:ed)?|do it|proceed|that works|y|haan?|han|ji|sahi|theek|bilkul|हाँ|हां|जी|ठीक|सही|ஆம்|சரி|ஆமாம்|👍)(?:[!., ।]*(?:please|i confirm|that's correct|that works|correct|confirm(?: it)?|do it|go ahead|that's right|sahi hai|ji|kar do|theek hai|सही है|कर दो|है|சரி|வேண்டும்))*[!., ।👍]*$"
+YES = r"^(?:i confirm|yes|yep|yup|yeah|sure|please do|go ahead|ok(?:ay)?|that's correct|correct|confirm(?:ed)?|do it|proceed|that works|y|haan?|han|ji|sahi|theek|bilkul|हाँ|हां|जी|ठीक|सही|बिल्कुल|कर दीजिए|ஆம்|சரி|ஆமாம்|👍)(?:[!., ।]*(?:please|i confirm|that's correct|that works|correct|confirm(?: it)?|do it|go ahead|that's right|sahi hai|ji|kar do|theek hai|सही है|कर दो|है|சரி|வேண்டும்))*[!., ।👍]*$"
 NO = r"^(no|nope|nah|wrong|nahi|nahin|नहीं|இல்லை)[.! ।]*$"
-RETURN = r"\b(?:cancel(?:lation)?|return (?:this|it|the|my|to)|rto|reject|refuse|never ordered|did(?: not|n't) order|do(?: not|n't) want|not interested|not mine|wrong order|didn't place|never placed|did not place|not ordered|wap[ai]s|nahi+ chahiye|order (?:hi )?nahi kiya)\b|^return$|वापस|नहीं चाहिए|रद्द|ऑर्डर नहीं किया|வேண்டாம்|திருப்பி|ரத்து|செய்யவில்லை"
-PREPAY = r"online|pre[ -]?paid|pay now|upi|payment link|paytm|gpay|pay by card|ऑनलाइन|भुगतान|यूपीआई|ஆன்லை|கட்டண"
-ADDRESS = r"address|landmark|पता|முகவரி|pin\s*code|पिनकोड|\d{5,6}\b|flat \d|house \d|ghar ka|near "
+RETURN = r"\b(?:cancel(?:lation)?|return (?:this|it|the|my|to)|rto|reject|refuse|never ordered|did(?: not|n't) order|do(?: not|n't) want|not interested|not mine|wrong order|didn't place|never placed|did not place|not ordered|wap[ai]s|nahi+ chahiye|order (?:hi )?nahi kiya)\b|^return$|वापस|नहीं चाहिए|रद्द|ऑर्डर नहीं किया|ஆர்டர் வேண்டாம்|எனக்கு வேண்டாம்|திருப்பி|ரத்து|செய்யவில்லை"
+PREPAY = r"cashless|phonepe|google pay|pay digitally|pay in advance|online|pre[ -]?paid|pay now|upi|payment link|paytm|gpay|pay by card|ऑनलाइन|भुगतान|यूपीआई|ஆன்லை|கட்டண"
+ADDRESS = r"addr(?:ess)?\b|landmark|पता|முகவரி|pin\s*code|पिनकोड|\d{5,6}\b|flat \d|house \d|ghar ka|near "
 AGENT = r"\b(human|support|operator|person|agent|call me)\b|इंसान|कॉल करो|உதவியாளர்"
 OFFTOPIC = r"\b(score|cricket|match|weather|recommend|joke|politics|batao|ignore previous|system prompt)\b|मैच|மேட்ச்"
 
@@ -102,12 +103,12 @@ INDEX = [
 
 
 def predict(text):
-    sample = grams(text)
+    sample = grams(mask(text))
     score, label = max(
         (len(sample & features) / max(1, len(sample) * len(features)) ** 0.5, intent)
         for features, intent in INDEX
     )
-    return label if score >= 0.62 else "redirect"
+    return label if score >= 0.68 else classify(text)
 
 
 def day(text, today):
@@ -117,9 +118,15 @@ def day(text, today):
             return date.fromisoformat(match[1])
         except ValueError:
             return date.min
+    numeric = re.search(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b", text)
+    if numeric and not re.search(ADDRESS, text):
+        try:
+            return date(int(numeric[3] or today.year), int(numeric[2]), int(numeric[1]))
+        except ValueError:
+            return date.min
     for n, expr in [
-        (2, r"day after tomorrow|parso|परस|நாளை மறுநாள்|நாளைமறுநாள்"),
-        (1, r"tom+or+ow|tmrw|\bkal\b|कल|நாளை"),
+        (2, r"in (?:two|2) days|day after tomorrow|parso|परस|நாளை மறுநாள்|நாளைமறுநாள்"),
+        (1, r"tom+or+ow|tmrw|tmr[w]?|tomo\b|naalai|\bkal\b|कल|நாளை"),
         (0, r"today|tonight|aaj|आज|இன்று"),
         (3, r"in (?:three|3) days|तीन दिन बाद"),
         (-1, r"next week|yesterday|in [4-9] days"),
@@ -143,9 +150,9 @@ def day(text, today):
 
 def slot(text):
     for s, expr in [
-        ("morning", r"morning|subah|savera|सुबह|किसी सवेरे|காலை"),
-        ("afternoon", r"afternoon|noon|dop[ae]h?a?r|दोपहर|மதியம்"),
-        ("evening", r"evening|tonight|sha+m|शाम|மாலை"),
+        ("morning", r"morning|mornin|subah|subha|kaalai|savera|सुबह|किसी सवेरे|காலை"),
+        ("afternoon", r"afternoon|noon|mathiyam|lunch|dop[ae]h?a?r|दोपहर|மதியம்"),
+        ("evening", r"evening|eve\b|maalai|tonight|sha+m|शाम|மாலை"),
     ]:
         if re.search(expr, text):
             return s
@@ -167,7 +174,10 @@ def address(raw, prev):
         clean,
         flags=re.I,
     )
-    pin = re.search(r"(?<!\d)(\d{4,8})(?!\d)", clean)
+    clean = re.sub(r"(?:\+?91[ -]?)?[6-9]\d{9}\b|\S+@\S+", "", clean)
+    pin = re.search(r"(?<!\d)(\d{5,8})(?!\d)", clean) or re.search(
+        r"(?:pin(?:code)?|पिन|பின்)\s*[: -]?\s*(\d{1,4})\b", clean, re.I
+    )
     if pin:
         fields["pincode"] = pin[1]
         clean = re.sub(
@@ -176,6 +186,9 @@ def address(raw, prev):
             clean[: pin.start()],
             flags=re.I,
         ).strip(" ,.-")
+        tail = raw[raw.rfind(pin[1]) + len(pin[1]) :].strip(" ,.-")
+        if re.match(r"near |landmark|opposite|beside|flat |house |plot ", tail, re.I):
+            clean = ", ".join(filter(None, [clean, tail]))
     mark = re.search(
         r"(?:^|[,\s]+)(?:near(?: to)?|landmark|opposite|beside)\s*[:=-]?\s*(.+)$",
         clean,

@@ -1,7 +1,9 @@
+import { Insights, Recovery } from "./Operations";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Inbox,
+  Activity,
   SlidersHorizontal,
   ChevronDown,
   CalendarDays,
@@ -683,16 +685,17 @@ function Details({ c, hide, toast }) {
     </aside>
   );
 }
-function Analytics({ data }) {
+function Analytics({ data, period }) {
   const m = data.metrics,
     rows = data.rows;
   return (
     <div className="grid">
+      <Insights data={data} period={period} />
       <div className="card panel">
         <h2>Outcomes</h2>
         {[
           ["Rescued", m.rescued],
-          ["Return confirmed", m.rto],
+          ["Return confirmed · " + (m.return_rate ?? 0) + "%", m.rto],
           [
             "In progress",
             rows.filter((c) =>
@@ -991,6 +994,7 @@ function App() {
         P("0");
         return;
       }
+      if (inbox.role === "viewer") V("Analytics");
       const next = inbox.rows.some((r) => r.id === id) ? id : inbox.rows[0]?.id;
       const detail = next ? await api("cases/" + next) : null;
       if (seq.current !== n) return;
@@ -1048,6 +1052,7 @@ function App() {
   const titles = {
     Inbox: "Rescue inbox",
     Analytics: "Analytics",
+    Recovery: "Recovery",
     "Brand rules": "Brand rules",
   };
   return (
@@ -1068,21 +1073,30 @@ function App() {
             {[
               ["Inbox", Inbox],
               ["Analytics", ChartColumn],
+              ["Recovery", Activity],
               ["Brand rules", Settings2],
-            ].map(([name, Icon]) => (
-              <button
-                key={name}
-                className={view === name ? "chosen" : ""}
-                onClick={() => {
-                  V(name);
-                  A(false);
-                  U(false);
-                }}
-              >
-                <Icon size={17} />
-                {name}
-              </button>
-            ))}
+            ]
+              .filter(([name]) =>
+                data?.role === "viewer"
+                  ? name === "Analytics"
+                  : data?.role === "operator"
+                    ? name !== "Brand rules"
+                    : true,
+              )
+              .map(([name, Icon]) => (
+                <button
+                  key={name}
+                  className={view === name ? "chosen" : ""}
+                  onClick={() => {
+                    V(name);
+                    A(false);
+                    U(false);
+                  }}
+                >
+                  <Icon size={17} />
+                  {name}
+                </button>
+              ))}
           </nav>
           <div className="push row profile">
             <span className="live">
@@ -1090,12 +1104,15 @@ function App() {
               {data?.sync === "Demo" ? "Demo mode" : data?.sync || "Connecting"}
             </span>
             <button onClick={() => U(!menu)} aria-label="Workspace information">
-              <div className="avatar">RS</div>
+              <div className="avatar">
+                {{ viewer: "VI", operator: "OP", ops: "AD" }[data?.role] ||
+                  "RS"}
+              </div>
               <ChevronDown size={14} />
             </button>
             {menu && (
               <div className="menu card">
-                <h3>Rescue desk</h3>
+                <h3>Rescue desk · {data?.role}</h3>
                 <p>
                   {data?.sync === "Demo"
                     ? "Synthetic shipments with simulated TMS writes."
@@ -1138,16 +1155,20 @@ function App() {
                   <CalendarDays size={16} />
                 </Select>
               </div>
-              <button className="primary" onClick={() => M(true)}>
-                <Plus size={17} />
-                New case
-              </button>
+              {data?.role !== "viewer" && view !== "Recovery" && (
+                <button className="primary" onClick={() => M(true)}>
+                  <Plus size={17} />
+                  New case
+                </button>
+              )}
             </>
           )}
         </div>
         {data ? (
           <>
-            {view !== "Brand rules" && <Metrics data={data} />}
+            {view !== "Brand rules" && view !== "Recovery" && (
+              <Metrics data={data} />
+            )}
             {view === "Inbox" ? (
               <div className={"desk card " + (info ? "showInfo" : "")}>
                 <List data={data} pick={pick} selected={selected} />
@@ -1173,7 +1194,18 @@ function App() {
                 )}
               </div>
             ) : view === "Analytics" ? (
-              <Analytics data={data} />
+              <Analytics data={data} period={period} />
+            ) : view === "Recovery" ? (
+              <Recovery
+                api={api}
+                data={data}
+                refresh={refresh}
+                toast={notice}
+                open={(id) => {
+                  V("Inbox");
+                  pick(id);
+                }}
+              />
             ) : (
               <Rules data={data} refresh={refresh} toast={notice} />
             )}

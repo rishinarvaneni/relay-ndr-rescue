@@ -1309,3 +1309,217 @@ input[type="checkbox"] {
     display: none;
   }
 }
+.grid > * {
+  min-width: 0;
+}
+.trend {
+  display: flex;
+  height: 155px;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(
+    transparent,
+    transparent 37px,
+    #eef2f7 37px,
+    #eef2f7 38px
+  );
+}
+.trend button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  padding: 0 1px 8px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.trend button span {
+  background: linear-gradient(#567efb, #9bb6ff);
+  width: 55%;
+  border-radius: 5px 5px 0 0;
+}
+.trend button:hover,
+.trend .marked {
+  background: #edf3ff;
+  border-radius: 6px;
+}
+.trend small {
+  font-size: 11px;
+  line-height: 14px;
+}
+.savings input {
+  accent-color: var(--blue);
+  margin: 14px 0 10px;
+}
+.sum {
+  font-size: clamp(22px, 2.15vw, 36px);
+  font-weight: 680;
+  color: #07836a;
+  letter-spacing: -0.04em;
+  margin: 25px 0;
+}
+p.foot {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.recover {
+  padding-bottom: 35px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 24px 0;
+  margin-bottom: 20px;
+}
+.stats > div {
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #536480;
+  font-weight: 520;
+}
+.stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.stats svg {
+  color: var(--blue);
+}
+.stats strong {
+  font-size: 24px;
+  color: #1a263d;
+  margin-left: auto;
+}
+.recoveryGrid {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.operation {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.operation p {
+  margin: 8px 0;
+  font-size: 14px;
+  color: #344760;
+}
+.simulate select {
+  padding: 9px;
+  border: 1px solid #dce2ea;
+  border-radius: 8px;
+  font-size: 14px;
+  appearance: auto;
+}
+.script {
+  padding: 16px;
+  background: #f1f6ff;
+  border-radius: 12px;
+  margin-top: 16px;
+}
+.script p {
+  margin: 10px 0 0;
+  color: #30456a;
+}
+.healthy {
+  padding: 50px 12px;
+  text-align: center;
+  background: #f7f9fc;
+  border-radius: 12px;
+}
+.healthy svg {
+  color: #119774;
+  margin-bottom: 12px;
+}
+.healthy p {
+  margin-bottom: 0;
+}
+.recoveryGrid .foot {
+  margin-bottom: 20px;
+}
+.recoveryGrid h2 {
+  font-size: 18px;
+}
+@media (max-width: 1080px) {
+  .stats > div {
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .recoveryGrid {
+    grid-template-columns: 1.1fr 1fr;
+  }
+  .top {
+    gap: 20px;
+  }
+  nav {
+    gap: 18px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 950px) {
+  nav button svg {
+    display: none;
+  }
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px 0;
+    padding: 14px 0;
+  }
+  .stats > div:nth-child(3) {
+    border: none;
+  }
+  .recoveryGrid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .trend small {
+    font-size: 10px;
+  }
+  .trend button:nth-child(even) small:last-child {
+    visibility: hidden;
+  }
+  .top {
+    gap: 0;
+  }
+  nav {
+    gap: 6px;
+  }
+  .stats > div {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .stats strong {
+    font-size: 17px;
+  }
+  .stats svg {
+    display: none;
+  }
+  .recoveryGrid .panel {
+    margin-bottom: 0;
+  }
+  .recoveryGrid h2 {
+    font-size: 16px;
+  }
+  .recoveryGrid .outline {
+    padding: 0 9px;
+  }
+  .recoveryGrid .primary {
+    padding: 0 10px;
+  }
+  .recoveryGrid .row {
+    gap: 6px;
+  }
+  .recover .link {
+    font-size: 12px;
+  }
+  .recoveryGrid .panel {
+    padding: 15px;
+  }
+  .trend button small:last-child {
+    min-height: 28px;
+  }
+}

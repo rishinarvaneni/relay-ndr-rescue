@@ -13,8 +13,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field, SecretStr
-from . import agent, demo, nlu
+from . import agent, demo, nlu, voice
 from .store import Store
+from .visitors import Workspaces
 from .tms import TMS, TmsError, digest
 
 
@@ -59,19 +60,34 @@ async def poll():
         await asyncio.sleep(int(os.getenv("POLL_SECONDS", "120")))
 
 
+async def advance(c, now):
+    if c["contact"] in store.suppressed or not agent.tick(c, now):
+        return
+    store.save(c)
+    if c["decision"] == "no_reply":
+        await voice.fallback(c, store.save)
+
+
 async def maintain():
     while True:
-        for c in list(store.cases.values()):
-            if locks[c["id"]].locked():
-                continue
-            async with locks[c["id"]]:
-                if c["confirmed"] and time.time() >= c.get("retry_at", 0):
-                    await agent.commit(c, TMS(c["key"]), store.save)
-                elif c["contact"] not in store.suppressed and agent.tick(
-                    c, time.time()
-                ):
-                    store.save(c)
+        for desk in [store.base] + [d for _, d in list(store.sessions.values())]:
+            token = store.context.set(desk)
+            try:
+                await run_due()
+            finally:
+                store.context.reset(token)
         await asyncio.sleep(10)
+
+
+async def run_due():
+    for c in list(store.cases.values()):
+        if locks[c["id"]].locked():
+            continue
+        async with locks[c["id"]]:
+            if c["confirmed"] and time.time() >= (c.get("retry_at") or 0):
+                await agent.commit(c, TMS(c["key"]), store.save)
+            else:
+                await advance(c, time.time())
 
 
 @asynccontextmanager
@@ -91,6 +107,7 @@ async def life(app):
         await demo.seed(store)
     if any(c["source"] == "Pilot" for c in store.cases.values()):
         sync = "Pilot replay"
+    store = Workspaces(store)
     tasks = [asyncio.create_task(maintain())]
     if KEY:
         tasks.append(asyncio.create_task(poll()))
@@ -107,16 +124,36 @@ app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
 auth = HTTPBasic(auto_error=False)
 
 
-def ops(user: HTTPBasicCredentials | None = Depends(auth)):
-    if PASSWORD and (
-        not user
-        or user.username != "ops"
-        or not secrets.compare_digest(user.password.encode(), PASSWORD.encode())
+def role(user: HTTPBasicCredentials | None = Depends(auth)):
+    if not PASSWORD:
+        return "demo"
+    passwords = {
+        "ops": PASSWORD,
+        "operator": os.getenv("OPERATOR_PASSWORD"),
+        "viewer": os.getenv("VIEWER_PASSWORD"),
+    }
+    expected = passwords.get(user.username) if user else None
+    if not expected or not secrets.compare_digest(
+        user.password.encode(), expected.encode()
     ):
         raise HTTPException(401, "Sign in", headers={"WWW-Authenticate": "Basic"})
+    return user.username
+
+
+def ops(identity=Depends(role)):
+    if identity == "viewer":
+        raise HTTPException(403, "Operator access required")
+    return identity
+
+
+def admin(identity=Depends(ops)):
+    if identity == "operator":
+        raise HTTPException(403, "Administrator access required")
+    return identity
 
 
 access = [Depends(ops)]
+management = [Depends(admin)]
 
 
 @app.middleware("http")
@@ -126,7 +163,35 @@ async def guard(request: Request, call_next):
         and request.headers.get("content-type", "").split(";")[0] != "application/json"
     ):
         return JSONResponse({"detail": "Send JSON"}, 415)
-    res = await call_next(request)
+    if int(request.headers.get("content-length", "0") or 0) > 16384:
+        return JSONResponse({"detail": "Request too large"}, 413)
+    path = request.url.path
+    if (
+        enabled("ISOLATE_DEMO")
+        and not PASSWORD
+        and not KEY
+        and path.startswith("/api/")
+        and not path.startswith("/api/eval/")
+    ):
+        cookie, desk = await store.visit(request.cookies.get("relay_session"))
+        token = store.context.set(desk)
+        try:
+            if len(desk.cases) > 200 and (
+                path == "/api/cases" or path.startswith("/api/simulate/")
+            ):
+                return JSONResponse({"detail": "Demo case limit reached"}, 429)
+            res = await call_next(request)
+            res.set_cookie(
+                "relay_session",
+                cookie,
+                httponly=True,
+                samesite="lax",
+                secure=request.url.scheme == "https",
+            )
+        finally:
+            store.context.reset(token)
+    else:
+        res = await call_next(request)
     res.headers["Referrer-Policy"] = "no-referrer"
     res.headers["Cache-Control"] = "no-store"
     res.headers["X-Content-Type-Options"] = "nosniff"
@@ -261,6 +326,7 @@ def summary(c):
         source=c["source"],
         replied=c["replied"],
         created=c["created"],
+        finished=c["finished"],
     )
 
 
@@ -286,7 +352,9 @@ def metrics(cases):
     rescued = sum(c["result"] in agent.RESCUES for c in done)
     outbound = sum(m["role"] != "customer" for c in cases for m in c["messages"])
     times = [(c["finished"] - c["created"]) / 60 for c in done]
+    returns = sum(c["result"] == "rto" for c in done)
     return dict(
+        return_rate=round(100 * returns / total, 1) if total else None,
         contacted=sum(bool(c["messages"]) for c in cases),
         resolved=len(done),
         rescued=rescued,
@@ -300,8 +368,28 @@ def metrics(cases):
     )
 
 
-@app.get("/api/inbox", dependencies=access)
-async def inbox(hours: int = 0):
+def recovery(c):
+    return dict(
+        id=c["id"],
+        awb=c["event"]["awb"],
+        status=c["status"],
+        code=c.get("error_code"),
+        at=c.get("failed_at"),
+        batches=c.get("batches", 0),
+        operation=c.get("operation"),
+        retry=c.get("retry_at"),
+        recovered=c.get("recovered_at"),
+        retryable=bool(
+            c["confirmed"]
+            and c["status"] == "Syncing"
+            and c.get("error_code")
+            and (not c["blocked"] or c["confirmed"][0] == "opt_out")
+        ),
+    )
+
+
+@app.get("/api/inbox")
+async def inbox(hours: int = 0, identity=Depends(role)):
     cases = sorted(
         (
             c
@@ -312,15 +400,50 @@ async def inbox(hours: int = 0):
         key=lambda c: -c["updated"],
     )
     brands = sorted(set(demo.BRANDS) | {c["event"]["brand"] for c in cases})
+    viewer = identity == "viewer"
+    rows = [summary(c) for c in cases]
+    if viewer:
+        rows = [
+            {
+                k: r[k]
+                for k in (
+                    "reason",
+                    "status",
+                    "result",
+                    "created",
+                    "updated",
+                    "finished",
+                )
+            }
+            for r in rows
+        ]
     return dict(
-        rows=[summary(c) for c in cases],
+        role=identity,
+        rows=rows,
+        failures=[]
+        if viewer
+        else [recovery(c) for c in cases if c.get("error_code") or c.get("confirmed")],
+        voice=voice.mode(),
+        calls=[]
+        if viewer
+        else [
+            dict(
+                id=c["id"],
+                awb=c["event"]["awb"],
+                state=c["voice"],
+                lang=c["lang"],
+                **voice.script(c["lang"]),
+            )
+            for c in cases
+            if c.get("voice")
+        ],
         metrics=metrics(cases),
         sync=sync,
         policies={b: store.rules.get(b, agent.DEFAULT) for b in brands},
     )
 
 
-@app.post("/api/rules/{brand}", dependencies=access)
+@app.post("/api/rules/{brand}", dependencies=management)
 async def rules(brand: str, body: Policy):
     store.policy(brand, body.model_dump())
     return {"ok": True}
@@ -346,6 +469,45 @@ async def new(body: New):
             "Demo",
         )
     )
+
+
+@app.post("/api/recovery/{cid}/retry", dependencies=management)
+async def retry(cid: str):
+    c = get(cid)
+    async with locks[cid]:
+        if not recovery(c)["retryable"] or (
+            c["contact"] in store.suppressed and c["confirmed"][0] != "opt_out"
+        ):
+            raise HTTPException(409, "No eligible pending update")
+        agent.log(c, "Manual retry requested")
+        await agent.commit(c, TMS(c["key"]), store.save)
+        return recovery(c)
+
+
+@app.post("/api/simulate/{kind}", dependencies=management)
+async def simulate(
+    kind: Literal["failure", "silence"],
+    lang: Literal["en", "hi", "ta", "hinglish"] = "en",
+):
+    if KEY or sync != "Demo":
+        raise HTTPException(409, "Only available in demo mode")
+    now = time.time()
+    event = demo.event(
+        -1, "Demo Customer", "Relay Lab", "Bengaluru", lang, demo.REASONS[2], now
+    )
+    c = agent.start(event)
+    if kind == "failure":
+        c["simulate_failure"] = True
+        await agent.turn(c, "Pay online", TMS(""), store.save)
+        await agent.turn(c, "Yes", TMS(""), store.save)
+        return recovery(c)
+    # Fast-forward only this fictional case through both deadlines.
+    c["created"] = now - agent.REMINDER - agent.ESCALATE - 2
+    for entry in c["messages"] + c["timeline"]:
+        entry["at"] -= agent.REMINDER + agent.ESCALATE + 2
+    await advance(c, now - agent.ESCALATE - 1)
+    await advance(c, now)
+    return {"id": c["id"], "voice": c.get("voice", "Disabled")}
 
 
 @app.get("/api/cases/{cid}", dependencies=access)

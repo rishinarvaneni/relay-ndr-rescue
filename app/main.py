@@ -74,6 +74,8 @@ async def maintain():
             token = store.context.set(desk)
             try:
                 await run_due()
+                if desk is not store.base:
+                    desk.snapshot()
             finally:
                 store.context.reset(token)
         await asyncio.sleep(10)
@@ -107,6 +109,12 @@ async def life(app):
         await demo.seed(store)
     if any(c["source"] == "Pilot" for c in store.cases.values()):
         sync = "Pilot replay"
+    if os.getenv("RECOVERY_URL"):
+        from .recovery import Recovery
+
+        recovery = Recovery(store.cipher)
+        recovery.restore(store)
+        store.recovery = recovery
     store = Workspaces(store)
     tasks = [asyncio.create_task(maintain())]
     if KEY:
@@ -117,6 +125,8 @@ async def life(app):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if store.recovery:
+            store.recovery.client.close()
         store.db.close()
 
 
@@ -181,6 +191,7 @@ async def guard(request: Request, call_next):
             ):
                 return JSONResponse({"detail": "Demo case limit reached"}, 429)
             res = await call_next(request)
+            desk.snapshot()
             res.set_cookie(
                 "relay_session",
                 cookie,
@@ -216,6 +227,9 @@ async def failed(request, exc):
 
 @app.get("/health")
 def health():
+    cache = store.base.recovery
+    if cache:
+        return {"ok": True, "recovery": bool(cache.execute(cache.client.ping))}
     return {"ok": True}
 
 

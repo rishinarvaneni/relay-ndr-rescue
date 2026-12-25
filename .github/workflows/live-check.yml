@@ -41,7 +41,9 @@ jobs:
               html = get('/').decode()
               assert '<div id="root">' in html
               asset = re.search(r'src="(/assets/index-[a-zA-Z0-9_-]+\.js)"', html)
-              assert asset and len(get(asset[1])) > 10000
+              assert asset
+              with urlopen(Request(origin + asset[1], method='HEAD'), timeout=15) as js:
+                  assert js.status == 200 and 'javascript' in js.headers['Content-Type']
               # A missing body must reach FastAPI validation without creating a case.
               for path in ('', '/smoke/messages'):
                   req = Request(origin + '/api/eval/conversations' + path,

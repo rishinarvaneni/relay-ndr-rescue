@@ -10,3 +10,4 @@ os.environ.update(
     VOICE_MODE="preview",
     ISOLATE_DEMO="false",
 )
+os.environ["RECOVERY_URL"] = ""

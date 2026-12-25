@@ -21,4 +21,4 @@ Next I would connect a consented messaging channel and courier delivery scans to
 
 ## Release checks
 
-The [public source](https://github.com/rishinarvaneni/relay-ndr-rescue) and [live demo](https://relay-ndr-rescue-t67e.onrender.com) are available. Check cold-start behavior before judging. The free instance has ephemeral storage and sleeps while idle. Keep the deployment active through the required judging window. Review the draft above and the event's AI disclosure rules before submitting. No submission is performed by this project.
+The [public source](https://github.com/rishinarvaneni/relay-ndr-rescue) and [live demo](https://relay-ndr-rescue-t67e.onrender.com) are available. Check cold-start behavior before judging. The free instance has ephemeral storage and sleeps while idle. Scheduled live tests and encrypted cache recovery are configured through the judging window. A delayed test can still allow sleep, and the cache can lose data on restart. Review the draft above and the event's AI disclosure rules before submitting. No submission is performed by this project.

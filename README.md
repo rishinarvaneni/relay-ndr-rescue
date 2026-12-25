@@ -12,9 +12,11 @@ Relay opens a WhatsApp-style web chat for failed deliveries. Customers can chang
 
 No login is needed. Each browser receives a separate synthetic workspace. Open the customer view in another tab in the same browser. Use **Recovery → Simulate failure** to exercise the pending write queue, or select a language and choose **Simulate no reply** for the voice preview. No real calls or TMS writes are made by the demo. Evaluation hooks are isolated and use the sandbox key supplied with each start request.
 
-The demo runs on Render Free in Singapore. [Render documents the free service lifecycle](https://render.com/docs/free). An idle instance can sleep after 15 minutes and take around a minute to restart. Local files are lost on restarts and redeploys. Public demo sessions are in memory with a two-hour idle limit and a 32-session cap. Avoid sensitive data. For persistent pilot use, run the single-worker container with a persistent /data volume and authenticated access.
+The demo runs on Render Free in Singapore. [Render documents the free service lifecycle](https://render.com/docs/free). An idle instance can sleep after 15 minutes and take around a minute to restart. Local files are lost on restarts and redeploys. The public demo keeps up to 32 active browser sessions in memory. A separate private Render Key Value cache can recover encrypted demo snapshots for up to two hours after activity and evaluation snapshots for 24 hours after an update. A cache restart or eviction can lose snapshots. Avoid sensitive data. For persistent pilot use, run the single-worker container with a persistent /data volume and authenticated access.
 
 ![RTO trend and interactive freight estimate](docs/analytics.png)
+
+[Live checks](https://github.com/rishinarvaneni/relay-ndr-rescue/actions/workflows/live-check.yml) test the deployed UI, health endpoint and both evaluation routes on a five-minute schedule through 31 January 2027 UTC. Requests use empty evaluation inputs to check validation without TMS writes. GitHub can delay or drop runs, so the app may still have a cold start. Scheduled work pauses while asleep. The checks disable themselves after the judging window.
 
 ## Quick start
 
@@ -91,7 +93,7 @@ python -m pytest -q
 python evaluate.py /path/to/sample_conversations.jsonl
 ```
 
-The implementation run passed 60 automated tests, including loss of the first successful response, duplicate confirmation, crash recovery, 429, 500, pagination, the request window, restricted actions, Sunday dates, handoff and opt-out. Browser checks covered desktop and mobile layouts, simulated replies and a second customer window. Live sandbox checks verified the five write routes, serviceable and unserviceable PINs, authenticated polling and both evaluation hooks.
+The implementation run passed 63 automated tests, including loss of the first successful response, duplicate confirmation, crash recovery, 429, 500, pagination, the request window, restricted actions, Sunday dates, handoff and opt-out. Browser checks covered desktop and mobile layouts, simulated replies and a second customer window. Live sandbox checks verified the five write routes, serviceable and unserviceable PINs, authenticated polling and both evaluation hooks.
 
 The expanded suite includes 32 additional phrasings in four languages, four mixed-time corrections, isolation and role checks, masking, recovery and a mocked voice provider.
 
@@ -107,6 +109,8 @@ Use a persistent single-instance container host with HTTPS. Build from the proje
 docker build -t relay .
 docker run --rm -p 8000:8000 -v relay-data:/data -e ENABLE_EVAL=true relay
 ```
+
+Optional recovery uses RECOVERY_URL for a private Redis-compatible cache plus a stable Fernet DATA_KEY in runtime settings. Leave RECOVERY_URL unset for local SQLite only. The public deployment uses these settings directly on Render. The example render.yaml deploys a standalone web service without provisioning a cache.
 
 The container honors PORT, defaulting to 8000. Mount a persistent writable volume at /data for UID 10001. Supply a stable Fernet DATA_KEY via a secret manager or preserve the automatically generated file there. Check GET /health and the unauthenticated synthetic demo in an incognito window. Do not mix real data into an open demo. Protect requests with proxy rate limits, disable body and URL logs and keep the instance awake for scheduled jobs. The public demo uses ISOLATE_DEMO=true and ENABLE_EVAL=true. Contest submission is separate.
 

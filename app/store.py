@@ -8,6 +8,7 @@ class Store:
     """Single-process snapshot cache backed by atomic, encrypted SQLite rows."""
 
     def __init__(self, path):
+        self.recovery = None
         path = Path(path)
         path.mkdir(exist_ok=True, parents=True, mode=0o700)
         secret = path / "key"
@@ -46,6 +47,8 @@ class Store:
                 "insert or replace into snapshots values(?,?)", (c["id"], blob)
             )
         self.cache(c)
+        if self.recovery and c["source"] == "Eval":
+            self.recovery.put("relay:v1:eval:" + c["id"], c, 86400)
 
     def policy(self, brand, rules):
         with self.db:

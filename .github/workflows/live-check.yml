@@ -1,0 +1,76 @@
+name: Relay live checks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * 1,12 *'
+    - cron: '13 0 1-3 2 *'
+permissions: {}
+concurrency:
+  group: relay-live
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'rishinarvaneni/relay-ndr-rescue' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    outputs:
+      expired: ${{ steps.window.outputs.expired }}
+    steps:
+      - id: window
+        run: |
+          if [[ "$(date -u +%F)" > "2027-01-31" ]]; then
+            echo "expired=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the public UI, API and evaluation routes
+        if: steps.window.outputs.expired != 'true'
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+          import json, re, time
+
+          origin = 'https://relay-ndr-rescue-t67e.onrender.com'
+          def get(path):
+              with urlopen(origin + path, timeout=80) as response:
+                  assert response.status == 200 and response.url.startswith(origin + '/')
+                  return response.read()
+
+          def verify():
+              assert json.loads(get('/health'))['ok'] is True
+              html = get('/').decode()
+              assert '<div id="root">' in html
+              asset = re.search(r'src="(/assets/index-[a-zA-Z0-9_-]+\.js)"', html)
+              assert asset and len(get(asset[1])) > 10000
+              # A missing body must reach FastAPI validation without creating a case.
+              for path in ('', '/smoke/messages'):
+                  req = Request(origin + '/api/eval/conversations' + path,
+                                data=b'{}', headers={'Content-Type': 'application/json'})
+                  try:
+                      with urlopen(req, timeout=15):
+                          raise AssertionError("Empty request was accepted")
+                  except HTTPError as exc:
+                      assert exc.code == 422 and json.load(exc)['detail'] == 'Invalid request fields'
+
+          for attempt in range(2):
+              try:
+                  verify()
+                  print('Health, web bundle and both evaluation routes passed.')
+                  break
+              except Exception:
+                  if attempt:
+                      raise
+                  time.sleep(6)
+          PY
+  retire:
+    needs: verify
+    if: needs.verify.outputs.expired == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: End monitoring after the judging window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/live-check.yml/disable"

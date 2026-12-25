@@ -21,7 +21,7 @@ def language(text, current):
     if re.search("[\u0900-\u097f]", text):
         return "hi"
     if re.search(
-        r"\b(haan?|han|ji|nahi|mujhe|hai|mera|kya|aaj|kal|parso[n]?|subah|shaam|karo|bhejo|karna|kar|chahiye|ghar|sahi|lunga|batao|bhej|bekaar|theek)\b",
+        r"\b(haan?|han|ji|nahi|mujhe|hai|mera|kya|aaj|kal|parso[n]?|subah|shaam|karo|bhejo|karna|kar|chahiye|ghar|sahi|lunga|batao|bhej|bekaar|bhai|baat|karao|theek)\b",
         text,
     ):
         return "hinglish"
@@ -210,3 +210,24 @@ def address(raw, prev):
     ):
         fields["landmark"] = clean.strip(" ,.")
     return fields
+
+
+def schedule_clause(text):
+    """Use the correction after a contrast, and skip past attempts in the same turn."""
+    chunks = re.split(
+        r"(?:,|।|[.!?]|\b(?:actually|instead of that|but|rather|lekin|magar)\b|लेकिन|ஆனால்)\s*",
+        text,
+    )
+
+    def has_slot(chunk):
+        return bool(
+            slot(chunk)
+            or re.search(r"tomorrow|today|कल|परस|நாளை|இன்று|\bkal\b|parso", chunk)
+        )
+
+    for i, chunk in enumerate(chunks[:-1]):
+        if re.search(
+            r"missed|couldn.t|wasn.t|not |nahi|नहीं|முடியவில்லை|yesterday", chunk
+        ) and any(has_slot(x) for x in chunks[i + 1 :]):
+            chunks[i] = ""
+    return " ".join(chunks)

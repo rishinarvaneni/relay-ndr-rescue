@@ -21,4 +21,4 @@ Next I would connect a consented messaging channel and courier delivery scans to
 
 ## Release checks
 
-Use a fresh public repository containing only tracked project files. Review its history for secrets, deploy the single-worker container with persistent storage and ENABLE_EVAL=true, and verify the incognito flow, test hooks and uptime. Keep the deployment active through the required judging window. Review the draft above and the event's AI disclosure rules before submitting. No submission is performed by this project.
+The [public source](https://github.com/rishinarvaneni/relay-ndr-rescue) and [live demo](https://relay-ndr-rescue-t67e.onrender.com) are available. Check cold-start behavior before judging. The free instance has ephemeral storage and sleeps while idle. Keep the deployment active through the required judging window. Review the draft above and the event's AI disclosure rules before submitting. No submission is performed by this project.

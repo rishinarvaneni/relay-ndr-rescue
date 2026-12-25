@@ -1,10 +1,20 @@
 # Relay · Dellivery NDR Rescue
 
+[Live demo](https://relay-ndr-rescue-t67e.onrender.com) · [Interview practice](docs/interview.md) · [Source](https://github.com/rishinarvaneni/relay-ndr-rescue)
+
 Relay opens a WhatsApp-style web chat for failed deliveries. Customers can change a slot, correct an address, request prepaid payment, confirm a return or opt out. The operations desk can review each event and take over.
 
 ![Synthetic rescue inbox](docs/inbox.png)
 
 [Discovery](docs/discovery.md) · [Architecture and data model](ARCHITECTURE.md) · [Demo and three-line submission draft](docs/walkthrough.md)
+
+## Explore the public demo
+
+No login is needed. Each browser receives a separate synthetic workspace. Open the customer view in another tab in the same browser. Use **Recovery → Simulate failure** to exercise the pending write queue, or select a language and choose **Simulate no reply** for the voice preview. No real calls or TMS writes are made by the demo. Evaluation hooks are isolated and use the sandbox key supplied with each start request.
+
+The demo runs on Render Free in Singapore. [Render documents the free service lifecycle](https://render.com/docs/free). An idle instance can sleep after 15 minutes and take around a minute to restart. Local files are lost on restarts and redeploys. Public demo sessions are in memory with a two-hour idle limit and a 32-session cap. Avoid sensitive data. For persistent pilot use, run the single-worker container with a persistent /data volume and authenticated access.
+
+![RTO trend and interactive freight estimate](docs/analytics.png)
 
 ## Quick start
 
@@ -25,6 +35,24 @@ uvicorn app.main:app --port 8765 --no-access-log
 The default workspace has **128 synthetic cases**, relative timestamps, local PIN checks and simulated writes. No login or API key is needed. Use fictional inputs. Click **New case** and **Open customer chat** to test both sides. The desk can also simulate customer replies on local cases. **Take over** pauses automation and lets the operator write. **Resume agent** returns control. Confirming a fresh proposal is required for an automated write.
 
 Use a different DATA_DIR for each mode. A new empty directory starts a fresh workspace. Keep the key file and database together. Do not commit or upload either. The operator login is `ops` and the password is the configured OPS_PASSWORD when authentication is enabled.
+
+## Access and recovery
+
+Set OPS_PASSWORD to enable HTTP Basic authentication behind HTTPS. Use distinct private passwords. Restricted accounts are disabled until their corresponding variables are configured. The public demo uses its own isolated workspace per browser.
+
+| User | Environment variable | Access |
+| --- | --- | --- |
+| ops | OPS_PASSWORD | Desk, manual retry, brand policies, simulations in demo mode |
+| operator | OPERATOR_PASSWORD | Desk, takeover, replies and recovery monitoring |
+| viewer | VIEWER_PASSWORD | Analytics and de-identified cohort rows only |
+
+A chat link grants customer access independently of the desk role. Protect it like an invitation. The Recovery page records failed submission cycles, the most recent HTTP code and next retry. A cycle may include up to five transport attempts. The retry button is available to administrators only while an authorized operation remains pending. Permanent errors require human review. The RTO chart uses confirmed returns divided by all cases in a creation-time cohort. Incomplete cohorts can understate return rates. The savings slider multiplies rescue actions by the assumed incremental prevention fraction and ₹150–₹200 freight, then deducts outbound message costs.
+
+## Optional voice fallback
+
+The default VOICE_MODE=preview shows a script and browser playback when supported. A simulated call is available under Recovery. Use VOICE_MODE=off to disable it. For an approved sandbox phone test, set VOICE_MODE=twilio, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM and VOICE_CONSENTED_NUMBERS in private runtime settings. Use E.164 numbers and a comma-separated allowlist of recipients who agreed to test. Never use the pilot dataset as an allowlist.
+
+Only an allowlisted Sandbox case with no reply and no opt-out can reach the [Twilio Calls API](https://www.twilio.com/docs/voice/api/call-resource). The script contains no address, name or payment request. The provider receives the phone numbers and a static localized script. The request is reserved before dialing. An uncertain response is left for review to avoid placing a second call. Check the provider console for actual delivery and charges. No paid calls were made during development.
 
 ## TMS and pilot data
 
@@ -63,7 +91,9 @@ python -m pytest -q
 python evaluate.py /path/to/sample_conversations.jsonl
 ```
 
-The implementation run passed 19 automated tests, including loss of the first successful response, duplicate confirmation, crash recovery, 429, 500, pagination, the request window, restricted actions, Sunday dates, handoff and opt-out. Browser checks covered desktop and mobile layouts, simulated replies and a second customer window. Live sandbox checks verified the five write routes, serviceable and unserviceable PINs, authenticated polling and both evaluation hooks.
+The implementation run passed 60 automated tests, including loss of the first successful response, duplicate confirmation, crash recovery, 429, 500, pagination, the request window, restricted actions, Sunday dates, handoff and opt-out. Browser checks covered desktop and mobile layouts, simulated replies and a second customer window. Live sandbox checks verified the five write routes, serviceable and unserviceable PINs, authenticated polling and both evaluation hooks.
+
+The expanded suite includes 32 additional phrasings in four languages, four mixed-time corrections, isolation and role checks, masking, recovery and a mocked voice provider.
 
 The offline replay matched **300 of 300** provided samples, including 55 address changes, 97 reattempts and 31 prepaid requests. The harness uses Monday 21 December 2026 as the reference date to keep both relative days legal. It inspects recorded actions, structured fields, rejected PINs and reminder behavior. The samples guided development. This is a regression result, not a held-out estimate. Outcomes do not establish successful delivery.
 
@@ -78,12 +108,12 @@ docker build -t relay .
 docker run --rm -p 8000:8000 -v relay-data:/data -e ENABLE_EVAL=true relay
 ```
 
-The container honors PORT, defaulting to 8000. Mount a persistent writable volume at /data for UID 10001. Supply a stable Fernet DATA_KEY via a secret manager or preserve the automatically generated file there. Check GET /health and the unauthenticated synthetic demo in an incognito window. Do not mix real data into an open demo. Protect requests with proxy rate limits, disable body and URL logs and keep the instance awake for scheduled jobs. No public hosting, repository publication or contest submission is included in the local setup.
+The container honors PORT, defaulting to 8000. Mount a persistent writable volume at /data for UID 10001. Supply a stable Fernet DATA_KEY via a secret manager or preserve the automatically generated file there. Check GET /health and the unauthenticated synthetic demo in an incognito window. Do not mix real data into an open demo. Protect requests with proxy rate limits, disable body and URL logs and keep the instance awake for scheduled jobs. The public demo uses ISOLATE_DEMO=true and ENABLE_EVAL=true. Contest submission is separate.
 
 ## Feature status and limitations
 
-The desk, agent, customer web chat, polling, TMS writes, multilingual templates, PIN checks, reminders, evaluation harness and brand controls are implemented. English, Hindi, Hinglish and Tamil are supported. Free-form input outside the local classifier's coverage can require human review. The simulated channel does not send native WhatsApp messages, place outbound voice calls or verify customer identity. A confirmed prepaid request is not proof of payment. A confirmed reattempt is not proof of final delivery. Production needs a verified channel, retention controls, stronger operator authentication, and a final scan feed.
+The desk, agent, customer web chat, polling, TMS writes, multilingual templates, PIN checks, reminders, evaluation harness and brand controls are implemented. English, Hindi, Hinglish and Tamil are supported. Free-form input outside the local classifier's coverage can require human review. The public simulation uses web chat and voice preview. Native WhatsApp messaging and customer identity verification are outside the pilot. A confirmed prepaid request is not proof of payment. A confirmed reattempt is not proof of final delivery. Production needs a verified channel, retention controls, stronger operator authentication, and a final scan feed.
 
 ## AI usage log
 
-OpenAI Codex inspected the supplied screenshots and pilot material, authored the frontend, backend, tests and documentation, and ran replay, browser and isolated sandbox checks. At runtime, intent retrieval and rules run locally. There are no third-party model calls, prompt logs, or paid AI credentials. The operator message filter is a phrase guard and requires human supervision.
+OpenAI Codex inspected the supplied screenshots and pilot material, authored the frontend, backend, tests and documentation, and ran replay, browser and isolated sandbox checks. At runtime, deterministic checks, character retrieval and a small multilingual logistic classifier run locally. The model fits hand-authored examples on first use and never trains on customer chats. Common phone, email, AWB and address patterns are masked before classification. This filter cannot identify every possible personal detail. There are no third-party model calls, prompt logs, or paid AI credentials. The operator message filter is a phrase guard and requires human supervision.

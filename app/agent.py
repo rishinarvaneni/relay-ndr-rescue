@@ -251,12 +251,13 @@ async def turn(c, raw, tms, save=lambda c: None, rules=DEFAULT, base=None):
     pending = c["pending"]
     c["pending"] = None
     draft = c["draft"]
-    d = nlu.day(text, base)
-    slot = nlu.slot(text)
+    schedule = nlu.schedule_clause(text)
+    d = nlu.day(schedule, base)
+    slot = nlu.slot(schedule)
     reason = c["event"]["reason_code"]
     if re.search(
         r"not (?:tomorrow|today|this morning)|कल नहीं|நாளை வேண்டாம்|\b(?:do not|don.t) (?:pay|switch|reschedule|send)|रद्द मत|रद्द नहीं|cancel nahi|ரத்து செய்ய வேண்டாம்",
-        text,
+        schedule,
     ):
         c.update(draft={}, decision="redirect")
         return reply(c, "redirect")
